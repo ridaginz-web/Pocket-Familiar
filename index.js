@@ -1,5 +1,5 @@
 // ============================================================================
-// Pocket Familiar v2.0.0 — Cute Tamagotchi & Quote Collector for SillyTavern
+// Pocket Familiar v2.0.1 — Cute Tamagotchi & Quote Collector for SillyTavern
 // Featuring 9 Chibi Critters + Cheng Xiaoshi & Lu Guang (Link Click)
 // ============================================================================
 
@@ -14,13 +14,14 @@ import {
 import { renderFamiliarVisual, exportQuotePostcard } from './sprites.js';
 
 const MODULE_NAME = 'pocket_familiar';
-const CSS_VERSION = '2.0.0';
+const CSS_VERSION = '2.0.1';
 
 const DEFAULT_SETTINGS = {
   enabled: true,
   species: 'fox',
   customNames: {},
-  size: 86,
+  size: 58,
+  pinBar: false,
   customSpriteUrl: '',
   kemonoEars: false,
   guestBanter: true,
@@ -33,12 +34,29 @@ const DEFAULT_SETTINGS = {
   quotes: [],
 };
 
+const EMOTION_TO_BODY_ANIM = {
+  happy: 'hop',
+  proud: 'hop',
+  starry: 'hop',
+  love: 'purr',
+  shy: 'purr',
+  pout: 'pout',
+  sleep: 'sleep',
+  reading: 'reading',
+  sad: 'poke',
+  teary: 'poke',
+  smug: 'look',
+};
+
 const state = {
   emotion: 'idle',
+  bodyAnimOverride: '',
   propEmoji: '',
+  satiety: 82,
   isSleeping: false,
   isGenerating: false,
   abilityGlowUntil: 0,
+  barTimer: null,
   bubbleTimer: null,
   emotionTimer: null,
   ambientAnimTimer: null,
@@ -46,7 +64,6 @@ const state = {
   heartbeatInterval: null,
   ambientInterval: null,
   lastActivityAt: Date.now(),
-  lastAmbientAt: Date.now(),
   idleNudged: false,
   boringStreak: 0,
   nightRemindedAt: 0,
@@ -61,7 +78,7 @@ const state = {
     activeTimer: null,
   },
   tapStreak: { count: 0, lastAt: 0 },
-  petting: { active: false, distance: 0, lastX: 0, lastY: 0, triggeredAt: 0 },
+  petting: { distance: 0, lastX: 0, lastY: 0, triggeredAt: 0 },
   dragging: {
     active: false,
     moved: false,
@@ -75,7 +92,6 @@ const state = {
   treats: {
     recentCount: 0,
     firstAt: 0,
-    lastAt: 0,
   },
   selectionText: '',
   selectionRange: null,
@@ -212,18 +228,21 @@ function syncSpeciesTheme() {
   const backdrop = document.getElementById('pf-modal-backdrop');
   const feedBtn = document.getElementById('pf-feed-btn');
 
-  if (widget) widget.dataset.species = s.species;
+  if (widget) {
+    widget.dataset.species = s.species;
+    widget.classList.toggle('pf-pin-bar', Boolean(s.pinBar));
+  }
   if (backdrop) backdrop.dataset.species = s.species;
   if (feedBtn) feedBtn.dataset.species = s.species;
 }
 
 // ----------------------------------------------------------------------------
-// Widget Dimensions & Safe Viewport Clamping
+// Widget Dimensions, Edge Docking & Safe Viewport Clamping
 // ----------------------------------------------------------------------------
 
 function getWidgetDims() {
   const s = getSettings();
-  const sz = Number(s.size) || 86;
+  const sz = Math.min(130, Math.max(42, Number(s.size) || 58));
   const w = s.species === 'link_duo' ? Math.round(sz * 1.44) : sz;
   return { w, h: sz };
 }
@@ -231,11 +250,16 @@ function getWidgetDims() {
 function clampWidgetPosition(left, top) {
   const { w, h } = getWidgetDims();
   const maxL = Math.max(8, window.innerWidth - w - 8);
-  const maxT = Math.max(8, window.innerHeight - h - 18);
+  const maxT = Math.max(8, window.innerHeight - h - 34);
   return {
     left: Math.min(maxL, Math.max(8, Math.round(left))),
     top: Math.min(maxT, Math.max(8, Math.round(top))),
   };
+}
+
+function updateDockClasses(widget, left, top, w) {
+  widget.classList.toggle('pf-dock-left', left + w / 2 < window.innerWidth / 2);
+  widget.classList.toggle('pf-dock-top', top < 175);
 }
 
 function applyWidgetPosition() {
@@ -248,53 +272,70 @@ function applyWidgetPosition() {
   let left = s.position?.left;
   let top = s.position?.top;
   if (typeof left !== 'number' || typeof top !== 'number') {
-    left = window.innerWidth - w - 26;
-    top = window.innerHeight - h - 130;
+    left = window.innerWidth - w - 16;
+    top = window.innerHeight - h - 118;
   }
   const clamped = clampWidgetPosition(left, top);
   widget.style.left = `${clamped.left}px`;
   widget.style.top = `${clamped.top}px`;
+  updateDockClasses(widget, clamped.left, clamped.top, w);
+}
 
-  if (clamped.top < 175) {
-    widget.classList.add('pf-bubble-below');
-  } else {
-    widget.classList.remove('pf-bubble-below');
-  }
+function openMiniBarTemporarily(ms = 5500) {
+  const widget = document.getElementById('pf-widget');
+  if (!widget) return;
+  widget.classList.add('pf-bar-open');
+  if (state.barTimer) clearTimeout(state.barTimer);
+  state.barTimer = setTimeout(() => {
+    widget.classList.remove('pf-bar-open');
+  }, ms);
 }
 
 // ----------------------------------------------------------------------------
-// Speech Bubble (with Duo Speaker Formatting & Guest Partner Interjections)
+// Speech Bubble (Matching style.css: .pf-bubble-speaker, .pf-bubble-duo-*, .pf-bubble-quote, .pf-bubble-guest)
 // ----------------------------------------------------------------------------
 
-function formatSpeechHtml(text, species, guestLine = '') {
-  const rawLines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  let mainHtml = '';
+function formatSpeechHtml(text, opts = {}) {
+  const s = getSettings();
+  const prof = getProfile(s.species);
+  const speakerHeader =
+    s.species === 'link_duo'
+      ? `<div class="pf-bubble-speaker">${prof.icon} Фотостудия «Время»</div>`
+      : `<div class="pf-bubble-speaker">${prof.icon} ${escapeHtml(getFamiliarName())}</div>`;
 
-  if (species === 'link_duo' && rawLines.length > 1) {
-    mainHtml = rawLines
+  const rawLines = String(text || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let bodyHtml = '';
+  if (s.species === 'link_duo' && rawLines.length > 1) {
+    bodyHtml = `<div class="pf-bubble-text">${rawLines
       .map((line) => {
         const isCxs = line.startsWith('📸');
         const isLg = line.startsWith('⏱️');
-        const cls = isCxs ? 'pf-duo-cxs' : isLg ? 'pf-duo-lg' : '';
-        return `<div class="pf-bubble-duo-line ${cls}">${escapeHtml(line)}</div>`;
+        const cls = isCxs ? 'pf-bubble-duo-cxs' : isLg ? 'pf-bubble-duo-lg' : '';
+        return `<div class="pf-bubble-duo-line"><span class="${cls}">${escapeHtml(line)}</span></div>`;
       })
-      .join('');
+      .join('')}</div>`;
   } else {
-    mainHtml = `<div class="pf-bubble-main">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
+    bodyHtml = `<div class="pf-bubble-text">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
   }
+
+  const quoteHtml = opts.quoteSnippet
+    ? `<div class="pf-bubble-quote">«${escapeHtml(opts.quoteSnippet)}»</div>`
+    : '';
 
   let guestHtml = '';
-  if (guestLine) {
-    const partner = getProfile(species).guestPartner;
-    if (partner) {
-      guestHtml = `<div class="pf-bubble-guest ${partner.cls || ''}">
-        <span class="pf-guest-name">${partner.icon} ${escapeHtml(partner.name)}:</span>
-        <span>${escapeHtml(guestLine)}</span>
-      </div>`;
-    }
+  if (opts.guestLine && prof.guestPartner) {
+    const partner = prof.guestPartner;
+    guestHtml = `<div class="pf-bubble-guest">
+      <span class="pf-guest-tag ${partner.cls || ''}">${partner.icon} ${escapeHtml(partner.name)}:</span>
+      <span>${escapeHtml(opts.guestLine)}</span>
+    </div>`;
   }
 
-  return mainHtml + guestHtml;
+  return speakerHeader + bodyHtml + quoteHtml + guestHtml;
 }
 
 function hideBubble() {
@@ -320,12 +361,15 @@ function say(text, opts = {}) {
   if (!guestLine && opts.guestKey && s.guestBanter) {
     const partner = getProfile().guestPartner;
     const pool = partner?.lines?.[opts.guestKey];
-    if (pool?.length && Math.random() < (opts.guestChance ?? 0.42)) {
+    if (pool?.length && Math.random() < (opts.guestChance ?? 0.44)) {
       guestLine = pick(pool);
     }
   }
 
-  bubble.innerHTML = formatSpeechHtml(text, s.species, guestLine);
+  bubble.innerHTML = formatSpeechHtml(text, {
+    quoteSnippet: opts.quoteSnippet,
+    guestLine,
+  });
   bubble.classList.add('pf-visible');
 
   if (opts.emotion) {
@@ -346,7 +390,7 @@ function say(text, opts = {}) {
 }
 
 // ----------------------------------------------------------------------------
-// Visual Stage, Emotions, Particles & Camera Flash FX
+// Visual Stage, Emotions, Fixed-Position Particles & Camera Flash FX
 // ----------------------------------------------------------------------------
 
 function triggerCameraFlash() {
@@ -354,38 +398,85 @@ function triggerCameraFlash() {
   if (!stage) return;
   state.abilityGlowUntil = Date.now() + 4500;
 
-  let fx = stage.querySelector('.pf-camera-flash-fx');
-  if (!fx) {
-    fx = document.createElement('div');
-    fx.className = 'pf-camera-flash-fx';
-    stage.appendChild(fx);
-  }
-  fx.classList.remove('pf-flash-active');
-  void fx.offsetWidth;
-  fx.classList.add('pf-flash-active');
+  const rect = stage.getBoundingClientRect();
+  const fx = document.createElement('div');
+  fx.className = 'pf-camera-flash-fx';
+  fx.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+  fx.style.top = `${Math.round(rect.top + rect.height / 2)}px`;
+  document.body.appendChild(fx);
+  setTimeout(() => fx.remove(), 520);
+
   refreshVisual();
 }
 
-function playTransientStageAnim(animName, ms = 900) {
+function spawnFlyingQuote(snippet, fromX, fromY) {
+  const stage = document.getElementById('pf-stage');
+  if (!stage || !snippet) return;
+  const target = stage.getBoundingClientRect();
+
+  const el = document.createElement('div');
+  el.className = 'pf-flying-quote';
+  el.textContent = `«${snippet.slice(0, 38)}…»`;
+  el.style.left = `${Math.round(fromX)}px`;
+  el.style.top = `${Math.round(fromY)}px`;
+  document.body.appendChild(el);
+
+  requestAnimationFrame(() => {
+    const dx = target.left + target.width / 2 - fromX - 60;
+    const dy = target.top + target.height / 2 - fromY;
+    el.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px) scale(0.35)`;
+    el.style.opacity = '0';
+  });
+  setTimeout(() => el.remove(), 750);
+}
+
+function spawnParticles(symbol = '💗', count = 4) {
+  const stage = document.getElementById('pf-stage');
+  if (!stage) return;
+  const rect = stage.getBoundingClientRect();
+
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      const el = document.createElement('span');
+      el.className = 'pf-heart-particle';
+      el.textContent = Array.isArray(symbol) ? pick(symbol) : symbol;
+      const startX = rect.left + rect.width * (0.25 + Math.random() * 0.5);
+      const startY = rect.top + rect.height * (0.15 + Math.random() * 0.35);
+      el.style.left = `${Math.round(startX)}px`;
+      el.style.top = `${Math.round(startY)}px`;
+      el.style.setProperty('--hx', `${(Math.random() * 26 - 13).toFixed(1)}px`);
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1150);
+    }, i * 95);
+  }
+}
+
+function playTransientStageAnim(animName, ms = 950) {
   const widget = document.getElementById('pf-widget');
   if (!widget || state.dragging.active) return;
+  state.bodyAnimOverride = animName;
   widget.dataset.anim = animName;
   if (state.ambientAnimTimer) clearTimeout(state.ambientAnimTimer);
   state.ambientAnimTimer = setTimeout(() => {
-    if (widget.dataset.anim === animName) {
-      widget.dataset.anim = state.emotion;
-    }
+    state.bodyAnimOverride = '';
+    refreshVisual();
   }, ms);
+}
+
+function updateHungerMeter() {
+  const fill = document.getElementById('pf-hunger-fill');
+  if (!fill) return;
+  const pct = Math.max(12, Math.min(100, state.satiety));
+  fill.style.width = `${pct}%`;
 }
 
 function refreshVisual() {
   const s = getSettings();
-  const stage = document.getElementById('pf-stage');
   const widget = document.getElementById('pf-widget');
-  const propEl = document.getElementById('pf-prop');
-  const zzzEl = document.getElementById('pf-zzz');
+  const avatarWrap = document.getElementById('pf-avatar-wrap');
+  const propBadge = document.getElementById('pf-prop-badge');
   const treatBtn = document.getElementById('pf-btn-treat');
-  if (!stage || !widget) return;
+  if (!widget || !avatarWrap) return;
 
   syncSpeciesTheme();
 
@@ -398,34 +489,34 @@ function refreshVisual() {
     effectiveEmotion = 'sleep';
   }
 
-  widget.dataset.species = s.species;
-  widget.dataset.anim = effectiveEmotion;
+  const bodyAnim =
+    state.bodyAnimOverride || EMOTION_TO_BODY_ANIM[effectiveEmotion] || '';
+  if (bodyAnim) {
+    widget.dataset.anim = bodyAnim;
+  } else {
+    widget.removeAttribute('data-anim');
+  }
 
   const abilityGlow = Date.now() < state.abilityGlowUntil;
-  const visualHolder = stage.querySelector('.pf-visual-holder');
-  if (visualHolder) {
-    visualHolder.innerHTML = renderFamiliarVisual(s.species, effectiveEmotion, {
-      customSpriteUrl: s.customSpriteUrl?.trim(),
-      kemonoEars: s.kemonoEars,
-      abilityGlow,
-    });
+  avatarWrap.innerHTML = renderFamiliarVisual(s.species, effectiveEmotion, {
+    customSpriteUrl: s.customSpriteUrl?.trim(),
+    kemonoEars: s.kemonoEars,
+    abilityGlow,
+  });
+
+  if (propBadge) {
+    const shownProp =
+      state.propEmoji || (effectiveEmotion === 'sleep' && !state.dragging.active ? '💤' : '');
+    propBadge.textContent = shownProp;
   }
 
-  if (propEl) {
-    propEl.textContent = state.propEmoji || '';
-    propEl.classList.toggle('pf-prop-visible', Boolean(state.propEmoji));
-  }
-  if (zzzEl) {
-    zzzEl.classList.toggle(
-      'pf-zzz-visible',
-      effectiveEmotion === 'sleep' && !state.dragging.active
-    );
-  }
   if (treatBtn) {
     const prof = getProfile();
     treatBtn.textContent = prof.treatIcon || '🍓';
     treatBtn.title = `Угостить (${prof.treatName || 'вкусняшка'})`;
   }
+
+  updateHungerMeter();
 }
 
 function setEmotion(emotion, durationMs = 4000, propEmoji = '') {
@@ -446,26 +537,18 @@ function setEmotion(emotion, durationMs = 4000, propEmoji = '') {
   }
 }
 
-function spawnParticles(symbol = '💗', count = 4) {
-  const layer = document.getElementById('pf-particles');
-  if (!layer) return;
-  for (let i = 0; i < count; i++) {
-    const el = document.createElement('span');
-    el.className = 'pf-particle';
-    el.textContent = Array.isArray(symbol) ? pick(symbol) : symbol;
-    el.style.left = `${22 + Math.random() * 56}%`;
-    el.style.top = `${18 + Math.random() * 34}%`;
-    el.style.animationDelay = `${i * 0.11}s`;
-    layer.appendChild(el);
-    setTimeout(() => el.remove(), 1450);
-  }
-}
-
 function updateBadgeCount() {
-  const badge = document.getElementById('pf-count-badge');
-  if (!badge) return;
   const count = getSettings().quotes.length;
-  badge.textContent = count > 99 ? '99+' : String(count);
+  const label = count > 99 ? '99+' : String(count);
+
+  const badge = document.getElementById('pf-count-badge');
+  if (badge) badge.textContent = label;
+
+  const corner = document.getElementById('pf-corner-badge');
+  if (corner) {
+    corner.textContent = label;
+    corner.classList.toggle('pf-zero', count === 0);
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -475,7 +558,6 @@ function updateBadgeCount() {
 function cleanMessageText(raw) {
   if (!raw || typeof raw !== 'string') return '';
   return raw
-    // Strip closed and unclosed reasoning/thinking/system blocks BEFORE HTML tags
     .replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi, '')
     .replace(/<thinking\b[^>]*>[\s\S]*?(?:<\/thinking>|$)/gi, '')
     .replace(/<reasoning\b[^>]*>[\s\S]*?(?:<\/reasoning>|$)/gi, '')
@@ -483,7 +565,6 @@ function cleanMessageText(raw) {
     .replace(/<AFTERHOURS\b[^>]*>[\s\S]*?(?:<\/AFTERHOURS>|$)/gi, '')
     .replace(/<(?:status|info|summary|memory)\b[^>]*>[\s\S]*?(?:<\/(?:status|info|summary|memory)>|$)/gi, '')
     .replace(/```[\s\S]*?```/g, '')
-    // Strip actual HTML tags safely without eating "<3" or "< 5"
     .replace(/<(?=[a-zA-Z/!])[^>]+>/g, '')
     .replace(/^\s*\((?:OOC|оос|прим\.?|note)[^)]*\)\s*$/gim, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
@@ -600,8 +681,10 @@ function addQuote(text, options = {}) {
     const unpinnedIdx = s.quotes.findLastIndex((q) => !q.pinned);
     if (unpinnedIdx !== -1) s.quotes.splice(unpinnedIdx, 1);
   }
+  state.satiety = Math.min(100, state.satiety + 18);
   saveSettings();
   updateBadgeCount();
+  updateHungerMeter();
   return entry;
 }
 
@@ -610,18 +693,19 @@ function addQuote(text, options = {}) {
 // ----------------------------------------------------------------------------
 
 function giveSnackTreat() {
-  const s = getSettings();
   const prof = getProfile();
   const now = Date.now();
   state.lastActivityAt = now;
   state.isSleeping = false;
+  openMiniBarTemporarily();
 
   if (now - state.treats.firstAt > 90000) {
     state.treats.recentCount = 0;
     state.treats.firstAt = now;
   }
   state.treats.recentCount += 1;
-  state.treats.lastAt = now;
+  state.satiety = Math.min(100, state.satiety + 22);
+  updateHungerMeter();
 
   if (state.treats.recentCount > 4) {
     say(pick(prof.lines.treatFull || prof.lines.pet), {
@@ -635,7 +719,7 @@ function giveSnackTreat() {
   }
 
   state.boringStreak = 0;
-  playTransientStageAnim('jump', 650);
+  playTransientStageAnim('hop', 750);
   say(pick(prof.lines.treat || prof.lines.feed), {
     emotion: 'starry',
     prop: prof.treatIcon || '🍓',
@@ -646,7 +730,7 @@ function giveSnackTreat() {
 }
 
 // ----------------------------------------------------------------------------
-// Live Pupil Gaze & Typing Posture
+// Live Pupil Gaze
 // ----------------------------------------------------------------------------
 
 function setPupilOffset(px, py) {
@@ -704,8 +788,7 @@ function handleGenerationStarted() {
 
   if (state.genTimer) clearTimeout(state.genTimer);
   state.genTimer = setTimeout(() => {
-    const prof = getProfile();
-    say(pick(prof.lines.genSlow), {
+    say(pick(getProfile().lines.genSlow), {
       emotion: 'sad',
       prop: '⏳',
       guestKey: 'genSlow',
@@ -756,7 +839,6 @@ function handleMessageReceived(messageIndex) {
   const mood = detectMood(cleaned);
   const profile = getProfile();
 
-  // 1) Auto-snatch golden quote
   if (s.autoSnatch) {
     const bestQuote = extractBestQuote(rawText);
     if (bestQuote && Math.random() < 0.58) {
@@ -767,7 +849,8 @@ function handleMessageReceived(messageIndex) {
       });
       if (saved) {
         state.boringStreak = 0;
-        say(`${pick(profile.lines.snatch)}\n«${saved.text.slice(0, 92)}${saved.text.length > 92 ? '…' : ''}»`, {
+        say(pick(profile.lines.snatch), {
+          quoteSnippet: saved.text,
           emotion: 'proud',
           prop: isAgent ? '📸' : '💎',
           particles: isAgent ? ['📸', '✨', '🎞️'] : ['✨', '💖', '⭐'],
@@ -780,9 +863,10 @@ function handleMessageReceived(messageIndex) {
     }
   }
 
-  // 2) React to ALL 5 moods (angst, spicy, action, sarcasm, cozy)
   if (mood !== 'neutral') {
     state.boringStreak = 0;
+    state.satiety = Math.min(100, state.satiety + 6);
+    updateHungerMeter();
     const moodLine = profile.lines.moods?.[mood];
     if (moodLine && Math.random() < 0.72) {
       if (mood === 'angst') {
@@ -800,6 +884,8 @@ function handleMessageReceived(messageIndex) {
     }
   } else {
     state.boringStreak += 1;
+    state.satiety = Math.max(15, state.satiety - 8);
+    updateHungerMeter();
     if (state.boringStreak >= 5) {
       state.boringStreak = 0;
       say(pick(profile.lines.hungry), {
@@ -820,7 +906,6 @@ function handleMessageSwiped(messageIndex) {
   const targetIdx = typeof messageIndex === 'number' ? messageIndex : chatLen - 1;
   const msg = ctx?.chat?.[targetIdx];
 
-  // Read previous swipe text reliably from ST's swipes array or matching snapshot
   let prevSwipeText = '';
   let prevCharName = msg?.name || getActiveCharInfo().charName;
 
@@ -841,17 +926,15 @@ function handleMessageSwiped(messageIndex) {
       });
       if (saved) {
         const isAgent = AGENT_SPECIES.has(s.species);
-        say(
-          `${pick(getProfile().lines.swipeRescue)}\n«${saved.text.slice(0, 86)}${saved.text.length > 86 ? '…' : ''}»`,
-          {
-            emotion: 'proud',
-            prop: isAgent ? '⏱️' : '🛟',
-            particles: ['✨', '💫'],
-            particleCount: 4,
-            flash: isAgent,
-            guestKey: 'swipeRescue',
-          }
-        );
+        say(pick(getProfile().lines.swipeRescue), {
+          quoteSnippet: saved.text,
+          emotion: 'proud',
+          prop: isAgent ? '⏱️' : '🛟',
+          particles: ['✨', '💫'],
+          particleCount: 4,
+          flash: isAgent,
+          guestKey: 'swipeRescue',
+        });
         state.lastAiSnapshot.text = msg?.mes || '';
         state.lastAiSnapshot.msgIndex = targetIdx;
         return;
@@ -909,10 +992,13 @@ function handleChatChanged() {
       state.nostalgiaShownForChar = charId;
       const memo = pick(charQuotes);
       setTimeout(() => {
-        say(
-          `${pick(getProfile().lines.nostalgia)}\n«${memo.text.slice(0, 95)}${memo.text.length > 95 ? '…' : ''}»`,
-          { emotion: 'love', prop: '📖', particles: ['🌸', '✨'], particleCount: 4 }
-        );
+        say(pick(getProfile().lines.nostalgia), {
+          quoteSnippet: memo.text,
+          emotion: 'love',
+          prop: '📖',
+          particles: ['🌸', '✨'],
+          particleCount: 4,
+        });
       }, 1800);
     }
   }
@@ -937,7 +1023,6 @@ function setupTypingWatcher() {
       refreshVisual();
     }
 
-    // Lean curiously toward the input box & look down-left toward textarea while typing
     const widget = document.getElementById('pf-widget');
     if (widget && s.liveGaze && len > 0) {
       widget.classList.add('pf-user-typing');
@@ -955,7 +1040,6 @@ function setupTypingWatcher() {
       }, 1400);
     }
 
-    // Reset wallOfText flag when input is sent or cleared!
     if (len < 30) {
       state.typing.longWarned = false;
     }
@@ -1006,23 +1090,28 @@ function setupTypingWatcher() {
   });
 }
 
+function hideFeedBtn() {
+  const btn = document.getElementById('pf-feed-btn');
+  if (btn) btn.style.display = 'none';
+}
+
 function updateFeedBtnPosition() {
   const btn = document.getElementById('pf-feed-btn');
   if (!btn || !state.selectionRange || !state.selectionText) {
-    if (btn) btn.classList.remove('pf-visible');
+    hideFeedBtn();
     return;
   }
 
   const rect = state.selectionRange.getBoundingClientRect();
   const chatEl = document.getElementById('chat');
   if (rect.width === 0 && rect.height === 0) {
-    btn.classList.remove('pf-visible');
+    hideFeedBtn();
     return;
   }
   if (chatEl) {
     const cRect = chatEl.getBoundingClientRect();
     if (rect.bottom < cRect.top + 8 || rect.top > cRect.bottom - 8) {
-      btn.classList.remove('pf-visible');
+      hideFeedBtn();
       return;
     }
   }
@@ -1031,10 +1120,10 @@ function updateFeedBtnPosition() {
     window.innerWidth - 190,
     Math.max(12, rect.left + rect.width / 2 - 80)
   );
-  const top = Math.max(12, rect.top - 42);
+  const top = Math.max(12, rect.top - 40);
   btn.style.left = `${Math.round(left)}px`;
   btn.style.top = `${Math.round(top)}px`;
-  btn.classList.add('pf-visible');
+  btn.style.display = 'inline-flex';
 }
 
 function setupSelectionWatcher() {
@@ -1043,7 +1132,7 @@ function setupSelectionWatcher() {
     if (!btn) return;
     const s = getSettings();
     if (!s.enabled) {
-      btn.classList.remove('pf-visible');
+      hideFeedBtn();
       return;
     }
 
@@ -1052,7 +1141,7 @@ function setupSelectionWatcher() {
     if (!text || text.length < 6 || text.length > 650 || !sel.rangeCount) {
       state.selectionText = '';
       state.selectionRange = null;
-      btn.classList.remove('pf-visible');
+      hideFeedBtn();
       return;
     }
 
@@ -1065,7 +1154,7 @@ function setupSelectionWatcher() {
     if (!container || !container.closest('#chat')) {
       state.selectionText = '';
       state.selectionRange = null;
-      btn.classList.remove('pf-visible');
+      hideFeedBtn();
       return;
     }
 
@@ -1079,9 +1168,8 @@ function setupSelectionWatcher() {
 
   document.addEventListener('mouseup', () => setTimeout(checkSelection, 30));
   document.addEventListener('keyup', () => setTimeout(checkSelection, 30));
-  document.addEventListener('touchend', () => setTimeout(checkSelection, 80));
+  document.addEventListener('touchend', () => setTimeout(checkSelection, 90));
 
-  // Keep pill anchored or hide cleanly when scrolling #chat or resizing window
   document.addEventListener(
     'scroll',
     (e) => {
@@ -1121,7 +1209,6 @@ function startHeartbeat() {
       refreshVisual();
     }
 
-    // Exact Night Mode window: 01:00 – 05:30 local time
     if (s.nightCare) {
       const d = new Date();
       const totalMins = d.getHours() * 60 + d.getMinutes();
@@ -1143,7 +1230,6 @@ function startHeartbeat() {
     }
   }, 15000);
 
-  // Spontaneous Ambient Micro-Life every ~34s
   if (state.ambientInterval) clearInterval(state.ambientInterval);
   state.ambientInterval = setInterval(() => {
     const s = getSettings();
@@ -1166,7 +1252,7 @@ function startHeartbeat() {
       : ['look', 'stretch', 'nod'];
     const chosen = pick(actions);
 
-    playTransientStageAnim(chosen, 1300);
+    playTransientStageAnim(chosen, 1600);
 
     if (chosen === 'snap' && isAgent) {
       const prop = s.species === 'lu_guang' ? '⏱️' : '📸';
@@ -1185,16 +1271,17 @@ function startHeartbeat() {
 }
 
 // ----------------------------------------------------------------------------
-// Floating Widget DOM, Species Quick-Switcher, Scruff-Drag & Petting
+// Floating Widget DOM (100% Matching style.css Selectors)
 // ----------------------------------------------------------------------------
 
 function buildSpeciesMenuHtml() {
   const current = getSettings().species;
   return SPECIES_ORDER.map((key) => {
     const p = FAMILIAR_PROFILES[key];
-    const activeCls = key === current ? 'pf-species-active' : '';
+    const activeCls = key === current ? 'pf-current' : '';
+    const agentCls = AGENT_SPECIES.has(key) ? 'pf-sp-agent' : '';
     const displayName = getFamiliarName(key);
-    return `<button type="button" class="pf-species-item ${activeCls}" data-species="${key}" title="${escapeHtml(displayName)}">${p.icon}</button>`;
+    return `<button type="button" class="pf-sp-option ${agentCls} ${activeCls}" data-species="${key}" title="${escapeHtml(displayName)}">${p.icon}</button>`;
   }).join('');
 }
 
@@ -1228,52 +1315,57 @@ function switchSpecies(newSpecies) {
 function createFloatingWidget() {
   if (document.getElementById('pf-widget')) return;
 
+  const s = getSettings();
   const widget = document.createElement('div');
   widget.id = 'pf-widget';
-  widget.dataset.species = getSettings().species;
-  widget.dataset.anim = 'idle';
+  widget.dataset.species = s.species;
   const initProf = getProfile();
 
   widget.innerHTML = `
     <div id="pf-bubble" title="Нажми, чтобы скрыть облачко"></div>
     <div id="pf-species-menu">${buildSpeciesMenuHtml()}</div>
     <div id="pf-stage">
-      <div class="pf-visual-holder"></div>
-      <div id="pf-prop"></div>
-      <div id="pf-zzz">zZz</div>
-      <div id="pf-particles"></div>
+      <div id="pf-avatar-wrap"></div>
+      <div id="pf-corner-badge" class="pf-zero">0</div>
+      <div id="pf-prop-badge"></div>
     </div>
-    <div id="pf-toolbar">
-      <button type="button" class="pf-mini-btn" id="pf-btn-scrapbook" title="Открыть дневничок цитат">
+    <div id="pf-mini-bar">
+      <button type="button" class="pf-ico-btn" id="pf-btn-scrapbook" title="Открыть коллекцию цитат">
         📖 <span id="pf-count-badge">0</span>
       </button>
-      <button type="button" class="pf-mini-btn" id="pf-btn-treat" title="Угостить вкусняшкой">${initProf.treatIcon || '🍓'}</button>
-      <button type="button" class="pf-mini-btn" id="pf-btn-dice" title="Подбросить идею для сцены">🎲</button>
-      <button type="button" class="pf-mini-btn" id="pf-btn-species" title="Сменить спутника">🐾</button>
+      <div class="pf-hunger-track" title="Настроение и сытость"><div id="pf-hunger-fill"></div></div>
+      <button type="button" class="pf-ico-btn" id="pf-btn-treat" title="Угостить вкусняшкой">${initProf.treatIcon || '🍓'}</button>
+      <button type="button" class="pf-ico-btn" id="pf-btn-dice" title="Подбросить идею для сцены">🎲</button>
+      <button type="button" class="pf-ico-btn" id="pf-btn-species" title="Сменить спутника">🐾</button>
     </div>
   `;
   document.body.appendChild(widget);
 
+  widget.addEventListener('pointerenter', () => openMiniBarTemporarily(5000));
+
   const feedBtn = document.createElement('button');
   feedBtn.type = 'button';
   feedBtn.id = 'pf-feed-btn';
-  feedBtn.dataset.species = getSettings().species;
+  feedBtn.dataset.species = s.species;
   document.body.appendChild(feedBtn);
 
-  feedBtn.addEventListener('mousedown', (e) => {
+  feedBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (!state.selectionText) return;
-    const saved = addQuote(state.selectionText, { source: 'selection' });
-    feedBtn.classList.remove('pf-visible');
+    const btnRect = feedBtn.getBoundingClientRect();
     const selectedCopy = state.selectionText;
+    const saved = addQuote(selectedCopy, { source: 'selection' });
+    hideFeedBtn();
     state.selectionText = '';
     state.selectionRange = null;
     window.getSelection()?.removeAllRanges();
 
     const isAgent = AGENT_SPECIES.has(getSettings().species);
     if (saved) {
+      spawnFlyingQuote(saved.text, btnRect.left, btnRect.top);
       say(pick(getProfile().lines.feed), {
+        quoteSnippet: saved.text,
         emotion: 'love',
         prop: isAgent ? '🎞️' : '💖',
         particles: isAgent ? ['🎞️', '✨', '💖'] : ['💖', '✨', '🌸'],
@@ -1288,7 +1380,6 @@ function createFloatingWidget() {
     }
   });
 
-  // Bubble click properly clears timer & resets transient emotion/prop!
   widget.querySelector('#pf-bubble').addEventListener('click', () => {
     hideBubble();
     if (state.emotionTimer) {
@@ -1313,6 +1404,7 @@ function createFloatingWidget() {
   widget.querySelector('#pf-btn-dice').addEventListener('click', (e) => {
     e.stopPropagation();
     state.lastActivityAt = Date.now();
+    openMiniBarTemporarily();
     say(`🎲 Идея для сцены:\n${pick(PLOT_PROMPTS)}`, {
       emotion: 'starry',
       prop: '🎲',
@@ -1324,12 +1416,13 @@ function createFloatingWidget() {
   const speciesMenu = widget.querySelector('#pf-species-menu');
   widget.querySelector('#pf-btn-species').addEventListener('click', (e) => {
     e.stopPropagation();
+    openMiniBarTemporarily(7500);
     speciesMenu.innerHTML = buildSpeciesMenuHtml();
     speciesMenu.classList.toggle('pf-open');
   });
 
   speciesMenu.addEventListener('click', (e) => {
-    const btn = e.target.closest('.pf-species-item');
+    const btn = e.target.closest('.pf-sp-option');
     if (!btn) return;
     e.stopPropagation();
     switchSpecies(btn.dataset.species);
@@ -1400,7 +1493,6 @@ function createFloatingWidget() {
     }
 
     if (state.dragging.moved) {
-      // Calculate horizontal swing velocity for cute inertia tilt
       const tNow = performance.now();
       const dt = Math.max(8, tNow - state.dragging.lastMoveAt);
       const vx = (e.clientX - state.dragging.lastMoveX) / dt;
@@ -1409,13 +1501,14 @@ function createFloatingWidget() {
       state.dragging.lastMoveX = e.clientX;
       state.dragging.lastMoveAt = tNow;
 
+      const { w } = getWidgetDims();
       const clamped = clampWidgetPosition(
         state.dragging.origLeft + dx,
         state.dragging.origTop + dy
       );
       widget.style.left = `${clamped.left}px`;
       widget.style.top = `${clamped.top}px`;
-      widget.classList.toggle('pf-bubble-below', clamped.top < 175);
+      updateDockClasses(widget, clamped.left, clamped.top, w);
     }
   });
 
@@ -1437,13 +1530,11 @@ function createFloatingWidget() {
 
     if (state.dragging.moved) {
       const rect = widget.getBoundingClientRect();
-      const s = getSettings();
-      s.position = { left: Math.round(rect.left), top: Math.round(rect.top) };
+      const st = getSettings();
+      st.position = { left: Math.round(rect.left), top: Math.round(rect.top) };
       saveSettings();
 
-      // Soft squish landing!
       state.emotion = 'happy';
-      refreshVisual();
       playTransientStageAnim('land', 460);
       spawnParticles('✨', 2);
       if (state.emotionTimer) clearTimeout(state.emotionTimer);
@@ -1455,6 +1546,7 @@ function createFloatingWidget() {
       const now = Date.now();
       state.lastActivityAt = now;
       state.isSleeping = false;
+      openMiniBarTemporarily(6500);
 
       if (now - state.tapStreak.lastAt < 900) {
         state.tapStreak.count += 1;
@@ -1506,11 +1598,11 @@ function createFloatingWidget() {
 function applyVisibility() {
   const widget = document.getElementById('pf-widget');
   if (!widget) return;
-  widget.style.display = getSettings().enabled ? 'flex' : 'none';
+  widget.classList.toggle('pf-hidden', !getSettings().enabled);
 }
 
 // ----------------------------------------------------------------------------
-// Scrapbook Modal (Synced with Familiar Theme)
+// Scrapbook Modal (100% Matching style.css Modal Classes)
 // ----------------------------------------------------------------------------
 
 function createScrapbookModal() {
@@ -1524,27 +1616,27 @@ function createScrapbookModal() {
       <div class="pf-modal-header">
         <div class="pf-modal-title">
           <span id="pf-modal-icon">🦊</span>
-          <div>
-            <div id="pf-modal-heading">Дневничок цитат</div>
-            <div class="pf-modal-subtitle" id="pf-modal-sub">Любимые строчки из твоих ролевых</div>
-          </div>
+          <span id="pf-modal-heading">Дневничок цитат</span>
         </div>
-        <button type="button" class="pf-close-btn" id="pf-modal-close" title="Закрыть">✕</button>
+        <button type="button" class="pf-modal-close" id="pf-modal-close" title="Закрыть">✕</button>
       </div>
 
-      <div class="pf-modal-controls">
-        <input type="text" id="pf-search-input" placeholder="🔍 Найти по тексту или имени персонажа..." />
-        <div class="pf-filter-pills">
-          <button type="button" class="pf-pill pf-pill-active" data-filter="all">Все</button>
-          <button type="button" class="pf-pill" data-filter="current">Текущий чат</button>
-          <button type="button" class="pf-pill" data-filter="pinned">⭐ Избранное</button>
-          <button type="button" class="pf-pill" data-filter="rescued">🗑️ Спасённые</button>
-        </div>
+      <div class="pf-modal-toolbar">
+        <button type="button" class="pf-chip pf-active" data-filter="all">Все</button>
+        <button type="button" class="pf-chip" data-filter="current">Текущий чат</button>
+        <button type="button" class="pf-chip" data-filter="pinned">⭐ Избранное</button>
+        <button type="button" class="pf-chip" data-filter="rescued">🗑️ Спасённые</button>
+        <input type="text" id="pf-search-input" placeholder="🔍 Поиск..." />
       </div>
 
-      <div class="pf-manual-add">
-        <input type="text" id="pf-manual-quote-input" placeholder="Вставь сюда любимую фразу вручную, чтобы сохранить..." />
-        <button type="button" id="pf-manual-add-btn">💝 Сохранить</button>
+      <div class="pf-modal-toolbar">
+        <input
+          type="text"
+          id="pf-manual-quote-input"
+          placeholder="Вставь сюда любимую фразу вручную..."
+          style="flex:1 1 160px;height:30px;background:rgba(0,0,0,0.32);border:1px solid rgba(255,255,255,0.14);color:#f7efe6;border-radius:999px;padding:4px 12px;font-size:12px;"
+        />
+        <button type="button" class="pf-card-btn" id="pf-manual-add-btn">💝 Сохранить</button>
       </div>
 
       <div id="pf-quotes-list"></div>
@@ -1562,11 +1654,11 @@ function createScrapbookModal() {
     renderQuotesList();
   });
 
-  backdrop.querySelectorAll('.pf-pill').forEach((pill) => {
-    pill.addEventListener('click', () => {
-      backdrop.querySelectorAll('.pf-pill').forEach((p) => p.classList.remove('pf-pill-active'));
-      pill.classList.add('pf-pill-active');
-      state.scrapbookFilter = pill.dataset.filter;
+  backdrop.querySelectorAll('.pf-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      backdrop.querySelectorAll('.pf-chip').forEach((c) => c.classList.remove('pf-active'));
+      chip.classList.add('pf-active');
+      state.scrapbookFilter = chip.dataset.filter;
       renderQuotesList();
     });
   });
@@ -1581,6 +1673,7 @@ function createScrapbookModal() {
       renderQuotesList();
       const isAgent = AGENT_SPECIES.has(getSettings().species);
       say(pick(getProfile().lines.feed), {
+        quoteSnippet: added.text,
         emotion: 'love',
         prop: isAgent ? '🎞️' : '💖',
         particles: ['💖', '✨'],
@@ -1639,9 +1732,8 @@ function openScrapbookModal() {
   backdrop.dataset.species = s.species;
   document.getElementById('pf-modal-icon').textContent = prof.icon;
   document.getElementById('pf-modal-heading').textContent = isAgent
-    ? `Фотоархив «Время»: ${getFamiliarName()}`
-    : `Сокровищница (${getFamiliarName()})`;
-  document.getElementById('pf-modal-sub').textContent = `Вкус спутника: ${prof.tasteLabel} • Сохранено: ${s.quotes.length}`;
+    ? `Фотоархив «Время»: ${getFamiliarName()} (${s.quotes.length})`
+    : `Сокровищница: ${getFamiliarName()} (${s.quotes.length})`;
   renderQuotesList();
   backdrop.classList.add('pf-open');
 }
@@ -1682,9 +1774,9 @@ function renderQuotesList() {
   if (items.length === 0) {
     listEl.innerHTML = `
       <div class="pf-empty-state">
-        <div class="pf-empty-icon">${getProfile().icon}</div>
-        <p>Пока тут пусто и тихо!</p>
-        <span>Выдели любую красивую фразу прямо в чате или просто продолжай ролить — ${escapeHtml(getFamiliarName())} сам утащит лучшие строчки ✨</span>
+        <div style="font-size:32px;margin-bottom:8px;">${getProfile().icon}</div>
+        <div><b>Пока тут пусто и тихо!</b></div>
+        <div style="margin-top:6px;opacity:0.8;">Выдели любую красивую фразу прямо в чате или просто продолжай ролить — ${escapeHtml(getFamiliarName())} сам утащит лучшие строчки ✨</div>
       </div>
     `;
     return;
@@ -1697,20 +1789,17 @@ function renderQuotesList() {
         month: 'short',
       });
       return `
-        <div class="pf-quote-card ${q.pinned ? 'pf-quote-pinned' : ''}" data-id="${escapeHtml(q.id)}">
-          <div class="pf-quote-top">
-            <span class="pf-quote-char">${escapeHtml(q.charName || 'Персонаж')}</span>
-            <span class="pf-quote-sticker">${escapeHtml(q.sticker || '⭐')}</span>
+        <div class="pf-quote-card" data-id="${escapeHtml(q.id)}">
+          <div class="pf-card-top">
+            <span class="pf-sticker">${escapeHtml(q.sticker || '⭐')}</span>
+            <span class="pf-card-meta">${escapeHtml(q.charName || 'Персонаж')} • ${escapeHtml(dateStr)}</span>
           </div>
-          <blockquote class="pf-quote-text">«${escapeHtml(q.text)}»</blockquote>
-          <div class="pf-quote-footer">
-            <span class="pf-quote-date">${escapeHtml(dateStr)}</span>
-            <div class="pf-quote-actions">
-              <button type="button" data-action="pin" title="В избранное">${q.pinned ? '⭐' : '☆'}</button>
-              <button type="button" data-action="postcard" title="Скачать красивую карточку PNG">${postcardBtnLabel}</button>
-              <button type="button" data-action="copy" title="Скопировать цитату">📋 Копировать</button>
-              <button type="button" data-action="delete" class="pf-danger" title="Удалить">🗑️</button>
-            </div>
+          <div class="pf-card-text">«${escapeHtml(q.text)}»</div>
+          <div class="pf-card-actions">
+            <button type="button" class="pf-card-btn ${q.pinned ? 'pf-fav-active' : ''}" data-action="pin" title="В избранное">${q.pinned ? '⭐ Избранное' : '☆ В избранное'}</button>
+            <button type="button" class="pf-card-btn" data-action="postcard" title="Скачать карточку PNG">${postcardBtnLabel}</button>
+            <button type="button" class="pf-card-btn" data-action="copy" title="Скопировать цитату">📋 Копировать</button>
+            <button type="button" class="pf-card-btn" data-action="delete" title="Удалить">🗑️</button>
           </div>
         </div>
       `;
@@ -1749,33 +1838,39 @@ function injectSettingsPanel() {
         <b>🦊 Карманный Фамильяр (Pocket Familiar v2.0)</b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
-      <div class="inline-drawer-content pf-settings-body">
+      <div class="inline-drawer-content pf-settings-grid">
         <label class="checkbox_label">
           <input type="checkbox" id="pf-set-enabled" ${s.enabled ? 'checked' : ''} />
           <span>Показывать фамильяра на экране</span>
         </label>
 
-        <div class="pf-field-row">
-          <label for="pf-set-species">Спутник (зверёк или агент «Времени»):</label>
+        <div>
+          <div class="pf-settings-sub">Спутник (зверёк или агент «Времени»):</div>
           <select id="pf-set-species" class="text_pole">${speciesOptions}</select>
         </div>
 
-        <div class="pf-field-row">
-          <label for="pf-set-name">Своё имя для выбранного спутника:</label>
+        <div>
+          <div class="pf-settings-sub">Своё имя для выбранного спутника:</div>
           <input type="text" id="pf-set-name" class="text_pole" placeholder="${escapeHtml(getProfile().defaultName)}" value="${escapeHtml(s.customNames?.[s.species] || '')}" />
         </div>
 
-        <div class="pf-field-row">
-          <label for="pf-set-size">Размер виджета: <span id="pf-size-val">${s.size}px</span></label>
-          <input type="range" id="pf-set-size" min="64" max="135" step="2" value="${s.size}" />
+        <div>
+          <div class="pf-settings-row">
+            <span class="pf-settings-sub">Размер виджета:</span>
+            <b id="pf-size-val">${s.size}px</b>
+          </div>
+          <input type="range" id="pf-set-size" min="44" max="125" step="2" value="${s.size}" />
         </div>
 
-        <div class="pf-field-row">
-          <label for="pf-set-sprite">Своя картинка / GIF (URL, необязательно):</label>
-          <input type="text" id="pf-set-sprite" class="text_pole" placeholder="https://... (оставь пустым для живого чибика)" value="${escapeHtml(s.customSpriteUrl || '')}" />
+        <div>
+          <div class="pf-settings-sub">Своя картинка / GIF (URL, необязательно):</div>
+          <input type="text" id="pf-set-sprite" class="text_pole" placeholder="https://... (пусто = живой чибик)" value="${escapeHtml(s.customSpriteUrl || '')}" />
         </div>
 
-        <hr />
+        <label class="checkbox_label">
+          <input type="checkbox" id="pf-set-pinbar" ${s.pinBar ? 'checked' : ''} />
+          <span>Всегда держать мини-панель кнопок открытой</span>
+        </label>
 
         <label class="checkbox_label">
           <input type="checkbox" id="pf-set-gaze" ${s.liveGaze ? 'checked' : ''} />
@@ -1784,7 +1879,7 @@ function injectSettingsPanel() {
 
         <label class="checkbox_label">
           <input type="checkbox" id="pf-set-ambient" ${s.ambientLife ? 'checked' : ''} />
-          <span>Спонтанная мини-жизнь (потягивания, осмотр, вспышки камеры) ✨</span>
+          <span>Спонтанная мини-жизнь (потягивания, осмотр, вспышки) ✨</span>
         </label>
 
         <label class="checkbox_label">
@@ -1796,8 +1891,6 @@ function injectSettingsPanel() {
           <input type="checkbox" id="pf-set-banter" ${s.guestBanter ? 'checked' : ''} />
           <span>Реплики напарника из-за кадра (для Сяоши и Лу Гуана) 📸⏱️</span>
         </label>
-
-        <hr />
 
         <label class="checkbox_label">
           <input type="checkbox" id="pf-set-autosnatch" ${s.autoSnatch ? 'checked' : ''} />
@@ -1814,7 +1907,7 @@ function injectSettingsPanel() {
           <span>Ночная забота о режиме сна (01:00 – 05:30) 🌙</span>
         </label>
 
-        <div class="pf-settings-buttons">
+        <div class="pf-settings-row">
           <button type="button" class="menu_button" id="pf-set-open-book">📖 Открыть коллекцию</button>
           <button type="button" class="menu_button" id="pf-set-reset-pos">📍 Вернуть в угол</button>
         </div>
@@ -1846,7 +1939,7 @@ function injectSettingsPanel() {
   });
 
   document.getElementById('pf-set-size').addEventListener('input', (e) => {
-    const sz = Number(e.target.value) || 86;
+    const sz = Number(e.target.value) || 58;
     getSettings().size = sz;
     document.getElementById('pf-size-val').textContent = `${sz}px`;
     applyWidgetPosition();
@@ -1857,6 +1950,12 @@ function injectSettingsPanel() {
     getSettings().customSpriteUrl = e.target.value.trim();
     saveSettings();
     refreshVisual();
+  });
+
+  document.getElementById('pf-set-pinbar').addEventListener('change', (e) => {
+    getSettings().pinBar = e.target.checked;
+    saveSettings();
+    syncSpeciesTheme();
   });
 
   document.getElementById('pf-set-gaze').addEventListener('change', (e) => {
@@ -1961,7 +2060,7 @@ function initPocketFamiliar() {
     }
   }, 1400);
 
-  console.log('[Pocket Familiar v2.0.0] Loaded successfully ✨');
+  console.log('[Pocket Familiar v2.0.1] Loaded successfully ✨');
 }
 
 if (window.jQuery) {
