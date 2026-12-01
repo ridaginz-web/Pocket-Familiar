@@ -1,14 +1,14 @@
 {
   "display_name": "Pocket Familiar",
-  "description": "Компактный чиби-тамагочи (лисёнок, зайчонок, котёнок, дракончик, хомячок, акулёнок, шмелик, паучок и совушка со скакалкой): поглаживания с сердечками, спасение свайпов и скрапбук цитат.",
+  "description": "Живой чиби-тамагочи и охотник за цитатами (9 зверьков + Чэн Сяоши, Лу Гуан и их парный дуэт): живой взгляд, физика перетаскивания, угощения, спасение свайпов и полароид-открытки.",
   "loading_order": 50,
   "requires": [],
   "optional": [],
   "dependencies": [],
   "js": "index.js",
   "css": "style.css",
-  "author": "Pocket Familiar",
-  "version": "1.5.0",
-  "homePage": "https://docs.sillytavern.app/for-contributors/writing-extensions/",
-  "auto_update": false
+  "author": "ridaginz-web",
+  "version": "2.0.0",
+  "homePage": "https://github.com/ridaginz-web/Pocket-Familiar",
+  "auto_update": true
 }
