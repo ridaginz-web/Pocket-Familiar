@@ -1,5 +1,5 @@
 // ============================================================================
-// Pocket Familiar v2.0 — Kawaii Chibi SVG Sprites & Postcard Canvas Renderer
+// Pocket Familiar v2.0.1 — Kawaii Chibi SVG Sprites & Postcard Canvas Renderer
 // ============================================================================
 
 import { AGENT_SPECIES, FAMILIAR_PROFILES } from './profiles.js';
@@ -11,12 +11,14 @@ function renderChibiFace(emotion, cx = 42, cy = 44, opts = {}) {
   const irisFill = opts.irisColor || '#261a26';
   const glowCls = opts.glowClass ? ` ${opts.glowClass}` : '';
 
-  const blush = `<ellipse cx="${lx - 4}" cy="${cy + 4.8}" rx="4.4" ry="2.4" fill="${blushFill}" opacity="${
-    emotion === 'shy' || emotion === 'love' || emotion === 'starry' ? '0.78' : '0.42'
-  }"/>
-  <ellipse cx="${rx + 4}" cy="${cy + 4.8}" rx="4.4" ry="2.4" fill="${blushFill}" opacity="${
-    emotion === 'shy' || emotion === 'love' || emotion === 'starry' ? '0.78' : '0.42'
-  }"/>`;
+  const blush = `<g class="pf-svg-blush">
+    <ellipse cx="${lx - 4}" cy="${cy + 4.8}" rx="4.4" ry="2.4" fill="${blushFill}" opacity="${
+      emotion === 'shy' || emotion === 'love' || emotion === 'starry' ? '0.82' : '0.46'
+    }"/>
+    <ellipse cx="${rx + 4}" cy="${cy + 4.8}" rx="4.4" ry="2.4" fill="${blushFill}" opacity="${
+      emotion === 'shy' || emotion === 'love' || emotion === 'starry' ? '0.82' : '0.46'
+    }"/>
+  </g>`;
 
   if (emotion === 'sleep') {
     return `${blush}
@@ -37,8 +39,8 @@ function renderChibiFace(emotion, cx = 42, cy = 44, opts = {}) {
       <g class="pf-svg-pupils${glowCls}">
         <ellipse cx="${lx}" cy="${cy}" rx="4.6" ry="5" fill="${irisFill}"/>
         <ellipse cx="${rx}" cy="${cy}" rx="4.6" ry="5" fill="${irisFill}"/>
-        <path d="M${lx},${cy - 3.3} L${lx + 1},${cy - 1} L${lx + 3.3},${cy} L${lx + 1},${cy + 1} L${lx},${cy + 3.3} L${lx - 1},${cy + 1} L${lx - 3.3},${cy} L${lx - 1},${cy - 1} Z" fill="#fffbe6"/>
-        <path d="M${rx},${cy - 3.3} L${rx + 1},${cy - 1} L${rx + 3.3},${cy} L${rx + 1},${cy + 1} L${rx},${cy + 3.3} L${rx - 1},${cy + 1} L${rx - 3.3},${cy} L${rx - 1},${cy - 1} Z" fill="#fffbe6"/>
+        <path class="pf-svg-star-sparkle" d="M${lx},${cy - 3.3} L${lx + 1},${cy - 1} L${lx + 3.3},${cy} L${lx + 1},${cy + 1} L${lx},${cy + 3.3} L${lx - 1},${cy + 1} L${lx - 3.3},${cy} L${lx - 1},${cy - 1} Z" fill="#fffbe6"/>
+        <path class="pf-svg-star-sparkle" d="M${rx},${cy - 3.3} L${rx + 1},${cy - 1} L${rx + 3.3},${cy} L${rx + 1},${cy + 1} L${rx},${cy + 3.3} L${rx - 1},${cy + 1} L${rx - 3.3},${cy} L${rx - 1},${cy - 1} Z" fill="#fffbe6"/>
       </g>
       <path d="M${cx - 3.2},${cy + 4.2} Q${cx},${cy + 8.2} ${cx + 3.2},${cy + 4.2} Z" fill="#ff7aa8" stroke="#2c2028" stroke-width="1.5" stroke-linejoin="round"/>`;
   }
@@ -101,13 +103,15 @@ function renderChibiFace(emotion, cx = 42, cy = 44, opts = {}) {
   }
 
   const eyes = `
-    <g class="pf-svg-pupils${glowCls}">
-      <ellipse cx="${lx}" cy="${cy}" rx="4.1" ry="4.6" fill="${irisFill}"/>
-      <ellipse cx="${rx}" cy="${cy}" rx="4.1" ry="4.6" fill="${irisFill}"/>
-      <circle cx="${lx - 1.3}" cy="${cy - 1.5}" r="1.7" fill="#fff"/>
-      <circle cx="${rx - 1.3}" cy="${cy - 1.5}" r="1.7" fill="#fff"/>
-      <circle cx="${lx + 1.4}" cy="${cy + 1.6}" r="0.85" fill="#fff" opacity="0.85"/>
-      <circle cx="${rx + 1.4}" cy="${cy + 1.6}" r="0.85" fill="#fff" opacity="0.85"/>
+    <g class="pf-svg-eyes-open">
+      <g class="pf-svg-pupils${glowCls}">
+        <ellipse cx="${lx}" cy="${cy}" rx="4.1" ry="4.6" fill="${irisFill}"/>
+        <ellipse cx="${rx}" cy="${cy}" rx="4.1" ry="4.6" fill="${irisFill}"/>
+        <circle cx="${lx - 1.3}" cy="${cy - 1.5}" r="1.7" fill="#fff"/>
+        <circle cx="${rx - 1.3}" cy="${cy - 1.5}" r="1.7" fill="#fff"/>
+        <circle cx="${lx + 1.4}" cy="${cy + 1.6}" r="0.85" fill="#fff" opacity="0.85"/>
+        <circle cx="${rx + 1.4}" cy="${cy + 1.6}" r="0.85" fill="#fff" opacity="0.85"/>
+      </g>
     </g>`;
 
   if (emotion === 'shy') {
@@ -229,13 +233,13 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
 
   switch (species) {
     case 'cheng_xiaoshi':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="77" rx="22" ry="4.5" fill="rgba(0,0,0,0.28)"/>
         ${renderChengXiaoshiUnit(emotion, 42, { kemonoEars: opts.kemonoEars, abilityGlow })}
       </svg>`;
 
     case 'lu_guang':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="77" rx="22" ry="4.5" fill="rgba(0,0,0,0.28)"/>
         ${renderLuGuangUnit(emotion, 42, { kemonoEars: opts.kemonoEars, abilityGlow })}
       </svg>`;
@@ -246,9 +250,9 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
         emotion === 'pout' ? 'smug' : emotion === 'starry' ? 'happy' : emotion;
       const clapSpark =
         abilityGlow || emotion === 'love' || emotion === 'happy'
-          ? `<path d="M60,48 L61.6,52.2 L66,53.8 L61.6,55.4 L60,59.6 L58.4,55.4 L54,53.8 L58.4,52.2 Z" fill="#ffe082" opacity="0.92"/>`
+          ? `<path class="pf-svg-star-sparkle" d="M60,48 L61.6,52.2 L66,53.8 L61.6,55.4 L60,59.6 L58.4,55.4 L54,53.8 L58.4,52.2 Z" fill="#ffe082" opacity="0.92"/>`
           : '';
-      return `<svg class="pf-svg pf-svg-duo" viewBox="0 0 120 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg pf-svg-duo" width="100%" height="100%" viewBox="0 0 120 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="36" cy="77.5" rx="20" ry="4.2" fill="rgba(0,0,0,0.26)"/>
         <ellipse cx="84" cy="77.5" rx="20" ry="4.2" fill="rgba(0,0,0,0.26)"/>
         <g transform="translate(36,44) scale(0.92) translate(-36,-44)">
@@ -262,7 +266,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
     }
 
     case 'bunny':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="22" ry="5" fill="rgba(0,0,0,0.24)"/>
         <circle class="pf-svg-tail" cx="63" cy="63" r="6.5" fill="#fff7fb" stroke="#593a4e" stroke-width="2"/>
         <g class="pf-svg-ear-l">
@@ -282,7 +286,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
 
     case 'kitten':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="23" ry="5" fill="rgba(0,0,0,0.24)"/>
         <path class="pf-svg-tail" d="M58,66 Q73,60 70,46 Q68,40 63,45" fill="none" stroke="#ffe8f0" stroke-width="6.5" stroke-linecap="round"/>
         <path class="pf-svg-tail" d="M58,66 Q73,60 70,46 Q68,40 63,45" fill="none" stroke="#593d4b" stroke-width="2" stroke-linecap="round"/>
@@ -305,7 +309,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
 
     case 'dragon':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="22" ry="5" fill="rgba(0,0,0,0.26)"/>
         <path class="pf-svg-wing-l" d="M23,52 Q9,40 13,58 Q18,56 24,61 Z" fill="#9d7aff" stroke="#3c2a63" stroke-width="2" stroke-linejoin="round"/>
         <path class="pf-svg-wing-r" d="M61,52 Q75,40 71,58 Q66,56 60,61 Z" fill="#9d7aff" stroke="#3c2a63" stroke-width="2" stroke-linejoin="round"/>
@@ -324,7 +328,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
 
     case 'hamster':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="24" ry="5" fill="rgba(0,0,0,0.24)"/>
         <g class="pf-svg-ear-l">
           <circle cx="24" cy="27" r="7.5" fill="#ffd18c" stroke="#5c3d24" stroke-width="2.2"/>
@@ -345,7 +349,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
 
     case 'shark':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="23" ry="5" fill="rgba(0,0,0,0.24)"/>
         <g class="pf-svg-tail">
           <path d="M58,64 Q72,62 74,52 Q68,58 65,61 Q72,66 71,72 Q64,68 58,66 Z" fill="#7bd3ff" stroke="#224563" stroke-width="2" stroke-linejoin="round"/>
@@ -360,7 +364,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
 
     case 'bee':
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="21" ry="4.8" fill="rgba(0,0,0,0.24)"/>
         <ellipse class="pf-svg-wing-l" cx="24" cy="34" rx="12" ry="7.5" transform="rotate(-24 24 34)" fill="rgba(235,248,255,0.92)" stroke="#634824" stroke-width="1.9"/>
         <ellipse class="pf-svg-wing-r" cx="60" cy="34" rx="12" ry="7.5" transform="rotate(24 60 34)" fill="rgba(235,248,255,0.92)" stroke="#634824" stroke-width="1.9"/>
@@ -394,7 +398,7 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
           <path d="M56.5,44.6 Q59,41.8 61.5,44.6" fill="none" stroke="#2c2028" stroke-width="1.7" stroke-linecap="round"/>`;
       }
 
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <line x1="42" y1="0" x2="42" y2="26" stroke="rgba(255,255,255,0.6)" stroke-width="1.4" stroke-dasharray="2.5 2"/>
         <ellipse cx="42" cy="76" rx="23" ry="4.8" fill="rgba(0,0,0,0.24)"/>
         <g class="pf-svg-spider-legs">
@@ -418,30 +422,35 @@ export function renderFamiliarVisual(species, emotion = 'idle', opts = {}) {
       </svg>`;
     }
 
-    case 'owl':
-      return `<svg class="pf-svg pf-svg-owl" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
-        <ellipse cx="42" cy="77" rx="19" ry="4.2" fill="rgba(0,0,0,0.22)"/>
-        <ellipse class="pf-svg-wing-l" cx="19" cy="51" rx="6.5" ry="10" transform="rotate(22 19 51)" fill="#c98b63" stroke="#4f3222" stroke-width="2.1"/>
-        <ellipse class="pf-svg-wing-r" cx="65" cy="51" rx="6.5" ry="10" transform="rotate(-22 65 51)" fill="#c98b63" stroke="#4f3222" stroke-width="2.1"/>
-        <rect x="12" y="51" width="6.5" height="3.2" rx="1.6" fill="#ff85a2" stroke="#4f3222" stroke-width="1.4"/>
-        <rect x="65.5" y="51" width="6.5" height="3.2" rx="1.6" fill="#ff85a2" stroke="#4f3222" stroke-width="1.4"/>
-        <ellipse cx="42" cy="48" rx="21.5" ry="21" fill="#d99f76" stroke="#4f3222" stroke-width="2.2"/>
-        <path class="pf-svg-ear-l" d="M24,33 L19,21 L32,28 Z" fill="#c98b63" stroke="#4f3222" stroke-width="2.1" stroke-linejoin="round"/>
-        <path class="pf-svg-ear-r" d="M60,33 L65,21 L52,28 Z" fill="#c98b63" stroke="#4f3222" stroke-width="2.1" stroke-linejoin="round"/>
-        <ellipse cx="42" cy="57" rx="14.5" ry="11" fill="#fff5e8"/>
-        <path d="M36,56 Q38,58 40,56 M44,56 Q46,58 48,56 M39,61 Q41,63 43,61" fill="none" stroke="#c98b63" stroke-width="1.6" stroke-linecap="round"/>
-        <circle cx="32.5" cy="43" r="8.8" fill="#fffaf2" stroke="#c98b63" stroke-width="1.5"/>
-        <circle cx="51.5" cy="43" r="8.8" fill="#fffaf2" stroke="#c98b63" stroke-width="1.5"/>
-        ${renderChibiFace(emotion, 42, 43)}
-        <polygon points="39.5,45.5 44.5,45.5 42,50" fill="#ffb74d" stroke="#4f3222" stroke-width="1.5" stroke-linejoin="round"/>
-        <ellipse cx="36" cy="69.5" rx="3.8" ry="2.4" fill="#ffb74d" stroke="#4f3222" stroke-width="1.6"/>
-        <ellipse cx="48" cy="69.5" rx="3.8" ry="2.4" fill="#ffb74d" stroke="#4f3222" stroke-width="1.6"/>
-        <path class="pf-svg-jump-rope" d="M13,52.5 C15,80 69,80 71,52.5" fill="none" stroke="#ffe082" stroke-width="2.3" stroke-linecap="round"/>
+    case 'owl': {
+      const isJumping = emotion === 'idle';
+      return `<svg class="pf-svg ${isJumping ? 'pf-owl-jumping' : ''}" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+        <ellipse class="pf-owl-shadow" cx="42" cy="77" rx="19" ry="4.2" fill="rgba(0,0,0,0.26)"/>
+        <path class="pf-rope-back" d="M13,52.5 C15,80 69,80 71,52.5" fill="none" stroke="rgba(255,224,130,0.65)" stroke-width="2" stroke-linecap="round"/>
+        <g class="pf-owl-body">
+          <ellipse class="pf-svg-wing-l" cx="19" cy="51" rx="6.5" ry="10" transform="rotate(22 19 51)" fill="#c98b63" stroke="#4f3222" stroke-width="2.1"/>
+          <ellipse class="pf-svg-wing-r" cx="65" cy="51" rx="6.5" ry="10" transform="rotate(-22 65 51)" fill="#c98b63" stroke="#4f3222" stroke-width="2.1"/>
+          <rect x="12" y="51" width="6.5" height="3.2" rx="1.6" fill="#ff85a2" stroke="#4f3222" stroke-width="1.4"/>
+          <rect x="65.5" y="51" width="6.5" height="3.2" rx="1.6" fill="#ff85a2" stroke="#4f3222" stroke-width="1.4"/>
+          <ellipse cx="42" cy="48" rx="21.5" ry="21" fill="#d99f76" stroke="#4f3222" stroke-width="2.2"/>
+          <path class="pf-svg-ear-l" d="M24,33 L19,21 L32,28 Z" fill="#c98b63" stroke="#4f3222" stroke-width="2.1" stroke-linejoin="round"/>
+          <path class="pf-svg-ear-r" d="M60,33 L65,21 L52,28 Z" fill="#c98b63" stroke="#4f3222" stroke-width="2.1" stroke-linejoin="round"/>
+          <ellipse cx="42" cy="57" rx="14.5" ry="11" fill="#fff5e8"/>
+          <path d="M36,56 Q38,58 40,56 M44,56 Q46,58 48,56 M39,61 Q41,63 43,61" fill="none" stroke="#c98b63" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="32.5" cy="43" r="8.8" fill="#fffaf2" stroke="#c98b63" stroke-width="1.5"/>
+          <circle cx="51.5" cy="43" r="8.8" fill="#fffaf2" stroke="#c98b63" stroke-width="1.5"/>
+          ${renderChibiFace(emotion, 42, 43)}
+          <polygon points="39.5,45.5 44.5,45.5 42,50" fill="#ffb74d" stroke="#4f3222" stroke-width="1.5" stroke-linejoin="round"/>
+          <ellipse cx="36" cy="69.5" rx="3.8" ry="2.4" fill="#ffb74d" stroke="#4f3222" stroke-width="1.6"/>
+          <ellipse cx="48" cy="69.5" rx="3.8" ry="2.4" fill="#ffb74d" stroke="#4f3222" stroke-width="1.6"/>
+        </g>
+        <path class="pf-rope-front" d="M13,52.5 C15,80 69,80 71,52.5" fill="none" stroke="#ffe082" stroke-width="2.3" stroke-linecap="round"/>
       </svg>`;
+    }
 
     case 'fox':
     default:
-      return `<svg class="pf-svg" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
+      return `<svg class="pf-svg" width="100%" height="100%" viewBox="0 0 84 84" xmlns="http://www.w3.org/2000/svg">
         <ellipse cx="42" cy="76" rx="23" ry="5" fill="rgba(0,0,0,0.25)"/>
         <g class="pf-svg-tail">
           <path d="M54,66 C72,67 77,50 67,43 C61,39 56,47 55,55 Z" fill="#ff944d" stroke="#542d1c" stroke-width="2.2" stroke-linejoin="round"/>
@@ -727,7 +736,7 @@ export function exportQuotePostcard(quote, settings, familiarDisplayName) {
       month: 'long',
       year: 'numeric',
     });
-    ctx.fillStyle = 'rgba(255, 235, 245, 0.72)';
+    ctx.fillStyle = 'rgba(255, 235, 255, 0.72)';
     ctx.font = '500 17px "Segoe UI", system-ui, sans-serif';
     const rightMeta = `${profile.icon} ${familiarDisplayName} • ${quote.sticker || '⭐'} • ${dateStr}`;
     const metaWidth = ctx.measureText(rightMeta).width;
